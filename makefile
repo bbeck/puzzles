@@ -15,6 +15,10 @@ verify:  ## run SITE/YEAR/DAY/PART and verify the output
 watch:  ## run SITE/YEAR/DAY/PART whenever files change
 	@$(mage) watch
 
+.PHONY: watch-all
+watch-all:  ## verify whichever puzzle changes; run lib tests on lib changes
+	@find cmd lib -type f \( -name '*.go' -o -name input.txt \) | entr -c $(mage) onchange /_
+
 .PHONY: next
 next:  ## setup the source for the next puzzle
 	@$(mage) next

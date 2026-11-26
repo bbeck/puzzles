@@ -15,12 +15,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/bitfield/script"
 	"github.com/magefile/mage/mg"
+	"github.com/magefile/mage/sh"
 )
 
 var problem Problem
@@ -77,6 +79,32 @@ func Watch() error {
 		Stdout()
 
 	return err
+}
+
+// OnChange is called by entr with the path of a file that changed.  Changes to
+// the shared library run the unit tests, changes to a puzzle verify that
+// puzzle.
+//
+//goland:noinspection GoUnusedExportedFunction
+func OnChange(path string) error {
+	if strings.HasPrefix(path, "lib/") || strings.Contains(path, "/lib/") {
+		return sh.RunV("go", "test", "./lib/...")
+	}
+
+	var changedRE = regexp.MustCompile(`cmd/([^/]+)/(?:story-)?(\d+)/(\d+)-(\d+)/`)
+	m := changedRE.FindStringSubmatch(path)
+	if m == nil {
+		fmt.Println("ignoring", path)
+		return nil
+	}
+
+	for i, key := range []string{"SITE", "YEAR", "DAY", "PART"} {
+		if err := os.Setenv(key, m[i+1]); err != nil {
+			return err
+		}
+	}
+
+	return Verify()
 }
 
 // Next will create and populate the working directory for the next program to
@@ -171,6 +199,7 @@ func Verify() error {
 
 	actual, duration, err := RunProblem(problem)
 	if err != nil {
+		fmt.Print(actual)
 		return err
 	}
 
