@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,11 +92,15 @@ func OnChange(path string) error {
 		return sh.RunV("go", "test", "./lib/...")
 	}
 
-	var changedRE = regexp.MustCompile(`cmd/([^/]+)/(?:story-)?(\d+)/(\d+)-(\d+)/`)
+	// The part is optional, single part sites don't include it in the directory.
+	var changedRE = regexp.MustCompile(`cmd/([^/]+)/(?:story-)?(\d+)/(\d+)(?:-(\d+))?/`)
 	m := changedRE.FindStringSubmatch(path)
 	if m == nil {
 		fmt.Println("ignoring", path)
 		return nil
+	}
+	if m[4] == "" {
+		m[4] = "1"
 	}
 
 	for i, key := range []string{"SITE", "YEAR", "DAY", "PART"} {
@@ -114,18 +119,10 @@ func OnChange(path string) error {
 func Next() error {
 	mg.Deps(ParseEnv)
 
-	next := problem
-	switch {
-	case problem.Day == site.NumDays(problem.Year) && problem.Part == site.NumParts(problem.Year, problem.Day):
-		next.Year++
-		next.Day = 1
-		next.Part = 1
-	case problem.Part == site.NumParts(problem.Year, problem.Day):
-		next.Day++
-		next.Part = 1
-	default:
-		next.Part++
-	}
+	// The next problem is the one after the current one, continuing into the
+	// following year if necessary.
+	problems := append(site.Problems(problem.Year), site.Problems(problem.Year+1)...)
+	next := problems[slices.Index(problems, problem)+1]
 
 	// The new directory we're going to work in.
 	dir := site.Directory(next)
@@ -133,14 +130,12 @@ func Next() error {
 		return err
 	}
 
-	// The source of what we're going to copy as our main.go.
-	var source string
-	if next.Part == 1 {
-		source = site.TemplateFilename()
-	} else {
-		previous := next
-		previous.Part--
-		source = fmt.Sprintf("%s/main.go", site.Directory(previous))
+	// The source of what we're going to copy as our main.go.  A new day starts
+	// from the template, a later part of the same day starts from the previous
+	// part's solution.
+	source := site.TemplateFilename()
+	if next.Year == problem.Year && next.Day == problem.Day {
+		source = fmt.Sprintf("%s/main.go", site.Directory(problem))
 	}
 
 	filename := fmt.Sprintf("%s/main.go", dir)
@@ -278,10 +273,9 @@ func WaitUntilStartTime() error {
 func ListDay() {
 	mg.Deps(ParseEnv)
 
-	p := problem
-	for p.Part = 1; p.Part <= site.NumParts(p.Year, p.Day); p.Part++ {
+	for _, p := range site.Problems(problem.Year) {
 		// Check if a main.go file exists
-		if script.IfExists(site.Directory(p)+"/main.go").Error() == nil {
+		if p.Day == problem.Day && script.IfExists(site.Directory(p)+"/main.go").Error() == nil {
 			fmt.Printf("%d %d %d\n", p.Year, p.Day, p.Part)
 		}
 	}
@@ -293,13 +287,10 @@ func ListDay() {
 func ListYear() {
 	mg.Deps(ParseEnv)
 
-	p := problem
-	for p.Day = 1; p.Day <= site.NumDays(p.Year); p.Day++ {
-		for p.Part = 1; p.Part <= site.NumParts(p.Year, p.Day); p.Part++ {
-			// Check if a main.go file exists
-			if script.IfExists(site.Directory(p)+"/main.go").Error() == nil {
-				fmt.Printf("%d %d %d\n", p.Year, p.Day, p.Part)
-			}
+	for _, p := range site.Problems(problem.Year) {
+		// Check if a main.go file exists
+		if script.IfExists(site.Directory(p)+"/main.go").Error() == nil {
+			fmt.Printf("%d %d %d\n", p.Year, p.Day, p.Part)
 		}
 	}
 }
@@ -319,10 +310,16 @@ func ParseEnv() {
 	switch name {
 	case "advent-of-code", "adventofcode", "aoc":
 		site = AdventOfCode{}
+	case "autumn-code-walk", "autumncodewalk", "acw":
+		site = AutumnCodeWalk{}
 	case "everybody-codes", "everybodycodes", "ec":
 		site = EverybodyCodes{}
 	default:
 		panic(fmt.Sprintf("unrecognized site: %s", name))
+	}
+
+	exists := func(p Problem) bool {
+		return script.IfExists(site.Directory(p)).Error() == nil
 	}
 
 	year, err := LookupInt("YEAR")
@@ -331,46 +328,53 @@ func ParseEnv() {
 	}
 
 	if err != nil {
-		// Try to infer the year from the filesystem.
-		for year = time.Now().Year(); year > 0; year-- {
-			dir := site.Directory(Problem{Year: year, Day: 1, Part: 1})
-			if script.IfExists(dir).Error() == nil {
+		// Try to infer the year from the filesystem, it's the most recent year
+		// with any problem present.  Some sites number their years from 0.
+		for year = time.Now().Year(); year >= 0; year-- {
+			if slices.ContainsFunc(site.Problems(year), exists) {
 				break
 			}
 		}
 
-		if year == 0 {
+		if year < 0 {
 			panic("unable to infer year")
 		}
 	}
 
 	day, err := LookupInt("DAY")
 	if err != nil {
-		// The day wasn't in the environment, infer it from the filesystem.
-		for day = site.NumDays(year); day > 0; day-- {
-			if script.IfExists(site.Directory(Problem{Year: year, Day: day, Part: 1})).Error() == nil {
+		// The day wasn't in the environment, use the day of the most recent
+		// problem present in the filesystem.
+		day = -1
+		for _, p := range slices.Backward(site.Problems(year)) {
+			if exists(p) {
+				day = p.Day
 				break
 			}
 		}
 
-		if day == 0 {
+		if day == -1 {
 			panic("unable to infer day")
 		}
 	}
 
 	part, err := LookupInt("PART")
 	if err != nil {
-		// The part wasn't in the environment, infer it from the filesystem.
-		for part = site.NumParts(year, day); part > 0; part-- {
-			if script.IfExists(site.Directory(Problem{Year: year, Day: day, Part: part})).Error() == nil {
+		// The part wasn't in the environment, use the most recent part of the day
+		// present in the filesystem.
+		part = -1
+		for _, p := range slices.Backward(site.Problems(year)) {
+			if p.Day == day && exists(p) {
+				part = p.Part
 				break
 			}
 		}
 
-		if part == 0 {
+		if part == -1 {
 			panic("unable to infer part")
 		}
 	}
+
 	problem = Problem{Year: year, Day: day, Part: part}
 }
 
@@ -399,8 +403,7 @@ type Site interface {
 	StartTime() (hour int, minute int, second int)
 	TemplateFilename() string
 	SolutionsFilename() string
-	NumDays(year int) int
-	NumParts(year, day int) int
+	Problems(year int) []Problem
 	Directory(Problem) string
 	InputFilename(Problem) string
 	DownloadInput(Problem) error
@@ -423,19 +426,23 @@ func (site AdventOfCode) TemplateFilename() string {
 func (site AdventOfCode) SolutionsFilename() string {
 	return "cmd/advent-of-code/.solutions"
 }
-func (site AdventOfCode) NumDays(year int) int {
+func (site AdventOfCode) Problems(year int) []Problem {
 	// Starting in 2025 Advent of Code moved to 12 days.
+	days := 25
 	if year >= 2025 {
-		return 12
+		days = 12
 	}
-	return 25
-}
-func (site AdventOfCode) NumParts(year, day int) int {
-	// There is no 2nd part on the last day.
-	if day == site.NumDays(year) {
-		return 1
+
+	var ps []Problem
+	for day := 1; day <= days; day++ {
+		ps = append(ps, Problem{Year: year, Day: day, Part: 1})
+
+		// There is no 2nd part on the last day.
+		if day != days {
+			ps = append(ps, Problem{Year: year, Day: day, Part: 2})
+		}
 	}
-	return 2
+	return ps
 }
 func (site AdventOfCode) Directory(p Problem) string {
 	return fmt.Sprintf("cmd/advent-of-code/%d/%02d-%d", p.Year, p.Day, p.Part)
@@ -479,6 +486,65 @@ func (site AdventOfCode) Authenticate(request *http.Request) error {
 }
 
 //
+// Autumn Code Walk
+//
+
+// AutumnCodeWalk has 5 single part problems per competition.  The site numbers
+// competitions (years) and problems (days) starting from 0, so the first
+// problem is YEAR=0 DAY=0 and lives in 00/00.  Since there's only one part,
+// the directories don't include a part suffix.
+type AutumnCodeWalk struct{}
+
+func (site AutumnCodeWalk) ID() string                 { return "autumn-code-walk" }
+func (site AutumnCodeWalk) StartTime() (int, int, int) { return 0, 0, 0 }
+func (site AutumnCodeWalk) TemplateFilename() string {
+	return "cmd/autumn-code-walk/.template"
+}
+func (site AutumnCodeWalk) SolutionsFilename() string {
+	return "cmd/autumn-code-walk/.solutions"
+}
+func (site AutumnCodeWalk) Problems(year int) []Problem {
+	var ps []Problem
+	for day := range 5 {
+		ps = append(ps, Problem{Year: year, Day: day, Part: 1})
+	}
+	return ps
+}
+func (site AutumnCodeWalk) Directory(p Problem) string {
+	return fmt.Sprintf("cmd/autumn-code-walk/%02d/%02d", p.Year, p.Day)
+}
+func (site AutumnCodeWalk) InputFilename(p Problem) string {
+	return fmt.Sprintf("%s/input.txt", site.Directory(p))
+}
+
+//goland:noinspection GoResourceLeak
+func (site AutumnCodeWalk) DownloadInput(p Problem) error {
+	filename := site.InputFilename(p)
+
+	// First check if the file is already present.
+	if script.IfExists(filename).Error() == nil {
+		return nil
+	}
+
+	url := fmt.Sprintf("https://autumncodewalk.github.io/problem/%d/%d/input.txt", p.Year, p.Day)
+
+	// Read the whole response before writing so a failed download doesn't leave
+	// an empty input file behind.
+	input, err := script.Get(url).String()
+	if err != nil {
+		return err
+	}
+
+	_, err = script.Echo(input).WriteFile(filename)
+	return err
+}
+
+func (site AutumnCodeWalk) Authenticate(*http.Request) error {
+	// No authentication is required.
+	return nil
+}
+
+//
 // Everybody Codes
 //
 
@@ -492,13 +558,20 @@ func (site EverybodyCodes) TemplateFilename() string {
 func (site EverybodyCodes) SolutionsFilename() string {
 	return "cmd/everybody-codes/.solutions"
 }
-func (site EverybodyCodes) NumDays(year int) int {
+func (site EverybodyCodes) Problems(year int) []Problem {
+	days := 20
 	if site.IsStory(year) {
-		return 3
+		days = 3
 	}
-	return 20
+
+	var ps []Problem
+	for day := 1; day <= days; day++ {
+		for part := 1; part <= 3; part++ {
+			ps = append(ps, Problem{Year: year, Day: day, Part: part})
+		}
+	}
+	return ps
 }
-func (site EverybodyCodes) NumParts(int, int) int { return 3 }
 func (site EverybodyCodes) Directory(p Problem) string {
 	if site.IsStory(p.Year) {
 		return fmt.Sprintf("cmd/everybody-codes/story-%02d/%02d-%d", p.Year, p.Day, p.Part)

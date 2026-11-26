@@ -17,11 +17,12 @@ func Filename() string {
 	// Matches a caller path such as:
 	//   .../cmd/advent-of-code/2024/05-2/main.go
 	//   .../cmd/everybody-codes/story-01/03-1/main.go
+	//   .../cmd/autumn-code-walk/00/00/main.go  (single part, no part suffix)
 	var regex = regexp.MustCompile(
 		`.*/` + // everything leading up to the site directory
 			`(?P<site>[^/]+)/` + // advent-of-code, everybody-codes, ...
-			`(?P<year>[0-9]{4}|story-[0-9]{2})/` + // 2024, or story-01
-			`(?P<day>[0-9]{2})-(?P<part>[0-9])/` + // 05-2
+			`(?P<year>[0-9]{4}|[0-9]{2}|story-[0-9]{2})/` + // 2024, 00, or story-01
+			`(?P<day>[0-9]{2})(?:-(?P<part>[0-9]))?/` + // 05-2, or 05
 			`main\.go$`,
 	)
 
@@ -61,6 +62,17 @@ func Filename() string {
 
 		// Assume we're in the root of the project.
 		return fmt.Sprintf("cmd/%s/%s/%s-1/input.txt", site, year, day)
+
+	case "autumn-code-walk":
+		// For Autumn Code Walk there's only a single part so the directory name
+		// doesn't include one.
+		if strings.HasSuffix(wd, fmt.Sprintf("/cmd/%s/%s/%s", site, year, day)) {
+			// We're in the problem's directory.
+			return "input.txt"
+		}
+
+		// Assume we're in the root of the project.
+		return fmt.Sprintf("cmd/%s/%s/%s/input.txt", site, year, day)
 
 	case "everybody-codes":
 		// For Everybody Codes there's a separate input for each part.
