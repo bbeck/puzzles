@@ -13,7 +13,6 @@ func main() {
 		fc.Add(in.Int())
 	}
 
-	var entries = fc.Entries()
-	var n = len(entries)
+	var n, entries = fc.Len(), fc.Entries()
 	fmt.Println(entries[n-1].Value * entries[n-2].Value * entries[n-3].Value)
 }

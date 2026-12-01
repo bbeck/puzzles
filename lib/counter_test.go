@@ -50,6 +50,58 @@ func TestFrequencyCounter_AddWithCount(t *testing.T) {
 	assert.Equal(t, 4, fc.GetCount("b"))
 }
 
+func TestFrequencyCounter_Pop(t *testing.T) {
+	var fc FrequencyCounter[string]
+	fc.AddWithCount("a", 1)
+	fc.AddWithCount("b", 3)
+	fc.AddWithCount("c", 2)
+
+	value, count := fc.Pop()
+	assert.Equal(t, "b", value)
+	assert.Equal(t, 3, count)
+	assert.Equal(t, 0, fc.GetCount("b"))
+
+	value, count = fc.Pop()
+	assert.Equal(t, "c", value)
+	assert.Equal(t, 2, count)
+
+	value, count = fc.Pop()
+	assert.Equal(t, "a", value)
+	assert.Equal(t, 1, count)
+
+	assert.Equal(t, 0, len(fc.Entries()))
+}
+
+func TestFrequencyCounter_PopEmptyPanics(t *testing.T) {
+	var fc FrequencyCounter[string]
+	assert.Panics(t, func() { fc.Pop() })
+}
+
+func TestFrequencyCounter_AddAfterPop(t *testing.T) {
+	var fc FrequencyCounter[string]
+	fc.AddWithCount("a", 6)
+	fc.AddWithCount("b", 3)
+	fc.AddWithCount("c", 4)
+
+	value, count := fc.Pop()
+	assert.Equal(t, "a", value)
+	assert.Equal(t, 6, count)
+
+	fc.AddWithCount("a", 2)
+
+	value, count = fc.Pop()
+	assert.Equal(t, "c", value)
+	assert.Equal(t, 4, count)
+
+	value, count = fc.Pop()
+	assert.Equal(t, "b", value)
+	assert.Equal(t, 3, count)
+
+	value, count = fc.Pop()
+	assert.Equal(t, "a", value)
+	assert.Equal(t, 2, count)
+}
+
 func TestFrequencyCounter_Entries(t *testing.T) {
 	type test struct {
 		adds []string
@@ -87,33 +139,6 @@ func TestFrequencyCounter_Entries(t *testing.T) {
 			assertEntries(t, test.want, fc.Entries())
 		})
 	}
-}
-
-func TestFrequencyCounter_EntriesIsRepeatable(t *testing.T) {
-	var fc FrequencyCounter[string]
-	for _, value := range []string{"a", "b", "b", "c", "c", "c"} {
-		fc.Add(value)
-	}
-
-	assertEntries(t, fc.Entries(), fc.Entries())
-}
-
-// Regression test: Entries pops from a copy of the heap, but the copy shares
-// the *FrequencyCount pointers with the original, so popping rewrites their
-// heap indices.  A subsequent update then calls heap.Fix with a stale index
-// and the heap is left out of order.
-func TestFrequencyCounter_AddAfterEntries(t *testing.T) {
-	var fc FrequencyCounter[string]
-	fc.Add("a")
-	fc.AddWithCount("b", 2)
-	_ = fc.Entries()
-	fc.AddWithCount("a", 5)
-
-	want := []FrequencyCount[string]{
-		{Value: "a", Count: 6},
-		{Value: "b", Count: 2},
-	}
-	assertEntries(t, want, fc.Entries())
 }
 
 // assertEntries compares just the exported fields of two entry lists.

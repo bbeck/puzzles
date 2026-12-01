@@ -1,9 +1,7 @@
 package lib
 
 import (
-	"cmp"
 	"container/heap"
-	"slices"
 )
 
 type FrequencyCounter[T comparable] struct {
@@ -64,23 +62,29 @@ func (fc *FrequencyCounter[T]) GetCount(value T) int {
 	return 0
 }
 
-// Entries returns the entries within the frequency counter in order of
-// frequency from most frequent to least frequent.
-func (fc *FrequencyCounter[T]) Entries() []FrequencyCount[T] {
-	if fc.heap == nil {
-		return nil
-	}
+// Len returns the number of entries in the counter.
+func (fc *FrequencyCounter[T]) Len() int {
+	return len(fc.entries)
+}
 
-	// Copy the entries out and sort them rather than popping from a copy of the
-	// heap.  The heap holds pointers, so popping from a copy would rewrite the
-	// indices of the entries still referenced by the original heap.
-	entries := make([]FrequencyCount[T], 0, fc.heap.Len())
-	for _, entry := range *fc.heap {
-		entries = append(entries, *entry)
+// Pop removes the most frequent value from the frequency counter and returns
+// it along with its count.  A later Add of the same value starts its count
+// over from zero.  Pop panics if the frequency counter is empty.
+func (fc *FrequencyCounter[T]) Pop() (T, int) {
+	var entry = heap.Pop(fc.heap).(*FrequencyCount[T])
+	delete(fc.entries, entry.Value)
+	return entry.Value, entry.Count
+}
+
+// Entries pops and returns the entries within the frequency counter in order of
+// frequency from most frequent to least frequent.  After calling Entries the
+// frequency counter will be empty.
+func (fc *FrequencyCounter[T]) Entries() []FrequencyCount[T] {
+	var entries []FrequencyCount[T]
+	for fc.Len() > 0 {
+		value, count := fc.Pop()
+		entries = append(entries, FrequencyCount[T]{Value: value, Count: count})
 	}
-	slices.SortFunc(entries, func(a, b FrequencyCount[T]) int {
-		return cmp.Compare(b.Count, a.Count)
-	})
 
 	return entries
 }
