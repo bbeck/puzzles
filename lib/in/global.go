@@ -126,6 +126,11 @@ func Remove(s ...string) {
 	scanner.Remove(s...)
 }
 
+func Replace(old, new string) {
+	initialize()
+	scanner.Replace(old, new)
+}
+
 func Scanf(format string, a ...interface{}) {
 	initialize()
 	scanner.Scanf(format, a...)

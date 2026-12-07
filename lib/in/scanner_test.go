@@ -971,7 +971,32 @@ func TestScannerRemove(t *testing.T) {
 		t.Run(string(test.input), func(t *testing.T) {
 			scanner := Scanner[any](test.input)
 			scanner.Remove(test.remove...)
-			assert.Equal(t, test.remaining, []byte(scanner))
+			assert.Equal(t, test.remaining, scanner)
+		})
+	}
+}
+
+func TestScannerReplace(t *testing.T) {
+	type test struct {
+		input     []byte
+		old       string
+		new       string
+		remaining []byte
+	}
+
+	tests := []test{
+		{input: []byte("abc"), old: "a", new: "x", remaining: []byte("xbc")},
+		{input: []byte("abc"), old: "b", new: "x", remaining: []byte("axc")},
+		{input: []byte("abc"), old: "c", new: "x", remaining: []byte("abx")},
+		{input: []byte("abc"), old: "d", new: "x", remaining: []byte("abc")},
+		{input: []byte("abc"), old: "ab", new: "x", remaining: []byte("xc")},
+		{input: []byte("abc"), old: "abc", new: "", remaining: []byte("")},
+	}
+	for _, test := range tests {
+		t.Run(string(test.input), func(t *testing.T) {
+			scanner := Scanner[any](test.input)
+			scanner.Replace(test.old, test.new)
+			assert.Equal(t, test.remaining, scanner)
 		})
 	}
 }

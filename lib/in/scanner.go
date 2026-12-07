@@ -318,6 +318,11 @@ func (bs *Scanner[T]) Remove(s ...string) {
 	}
 }
 
+// Replace replaces all occurrences of the given string(s) in the scanner.
+func (bs *Scanner[T]) Replace(old, new string) {
+	*bs = bytes.ReplaceAll(*bs, []byte(old), []byte(new))
+}
+
 var scanfMemo = make(map[string]*regexp.Regexp)
 
 // Scanf reads the next line from the scanner and parses it according to the
