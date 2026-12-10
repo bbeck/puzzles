@@ -34,22 +34,22 @@ func BreadthFirstSearch[T comparable](root T, children ChildrenFunc[T], goal Goa
 // by BreadthFirstSearch, but allows an id function to be used to determine
 // node identity.  This is useful for allowing only a portion of a node object
 // to be used for comparison against other nodes.
-func BreadthFirstSearchWithIdentity[T, I comparable](root T, children ChildrenFunc[T], goal GoalFunc[T], id IDFunc[T, I]) ([]T, bool) {
+func BreadthFirstSearchWithIdentity[T any, I comparable](root T, children ChildrenFunc[T], goal GoalFunc[T], id IDFunc[T, I]) ([]T, bool) {
 	queue := []T{root}
-	parents := make(map[T]T)
+	parents := make(map[I]T)
 	seen := SetFrom(id(root))
 
 	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
+		var current T
+		current, queue = queue[0], queue[1:]
 
 		if goal(current) {
-			return path(current, parents), true
+			return path(current, parents, id), true
 		}
 
 		for _, child := range children(current) {
-			if seen.Add(id(child)) {
-				parents[child] = current
+			if cid := id(child); seen.Add(cid) {
+				parents[cid] = current
 				queue = append(queue, child)
 			}
 		}
@@ -225,35 +225,34 @@ func AStarSearch[T comparable](start T, children ChildrenFunc[T], g GoalFunc[T],
 // but allows an id function to be used to determine node identity.  This is
 // useful for allowing only a portion of a node object to be used for
 // comparison against other nodes.
-func AStarSearchWithIdentity[T, I comparable](start T, children ChildrenFunc[T], g GoalFunc[T], c CostFunc[T], h HeuristicFunc[T], id IDFunc[T, I]) ([]T, int, bool) {
+func AStarSearchWithIdentity[T any, I comparable](start T, children ChildrenFunc[T], g GoalFunc[T], c CostFunc[T], h HeuristicFunc[T], id IDFunc[T, I]) ([]T, int, bool) {
 	var frontier PriorityQueue[T]
 	frontier.Push(start, 0)
 
-	parents := make(map[T]T)
-
-	costs := make(map[T]int)
-	costs[start] = 0
-
+	parents := make(map[I]T)
+	costs := make(map[I]int)
 	seen := SetFrom(id(start))
 
 	for !frontier.Empty() {
 		current := frontier.Pop()
-		ccost := costs[current]
-		seen.Add(id(current))
+		currentid := id(current)
+		ccost := costs[currentid]
+		seen.Add(currentid)
 
 		if g(current) {
-			return path(current, parents), ccost, true
+			return path(current, parents, id), ccost, true
 		}
 
 		for _, next := range children(current) {
-			if seen.Contains(id(next)) {
+			nextid := id(next)
+			if seen.Contains(nextid) {
 				continue
 			}
 
 			ncost := c(current, next)
-			if oldCost, ok := costs[next]; !ok || ccost+ncost < oldCost {
-				costs[next] = ccost + ncost
-				parents[next] = current
+			if oldCost, ok := costs[nextid]; !ok || ccost+ncost < oldCost {
+				costs[nextid] = ccost + ncost
+				parents[nextid] = current
 				frontier.Push(next, ccost+ncost+h(next))
 			}
 		}
@@ -265,11 +264,11 @@ func AStarSearchWithIdentity[T, I comparable](start T, children ChildrenFunc[T],
 // path will build the path from a goal node all the way back to the start
 // node (the node that has no parent) and return it.  The returned path is in
 // the order from start to goal.
-func path[T comparable](node T, parents map[T]T) []T {
+func path[T any, I comparable](node T, parents map[I]T, id IDFunc[T, I]) []T {
 	var path []T
 	for {
 		path = append([]T{node}, path...)
-		parent, present := parents[node]
+		parent, present := parents[id(node)]
 		if !present {
 			break
 		}
